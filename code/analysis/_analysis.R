@@ -15,8 +15,8 @@ TEMP_DIR     <- "D:/temp-research-data/health-insurance-decision-support"
 SAMPLE_FRAC  <- 0.20
 MASTER_SEED  <- 20260224
 N_BOOT       <- 50L   # reduced-form bootstrap reps (rf1-rf3); 0 to skip
-N_BOOT_CF    <- 50L   # CF welfare-SE bootstrap draws (cf3_se)
-# unlink("results/cf_bootstrap_draws.csv") # uncomment to restart cf bootstraps from draw 1.
+N_BOOT_CF    <- 50L   # CF welfare-SE bootstrap draws (cf4_se)
+#unlink("results/cf_bootstrap_draws.csv") # uncomment to restart cf bootstraps from draw 1.
 
 # Packages ----------------------------------------------------------------
 pacman::p_load(tidyverse, data.table, fixest, kableExtra, nleqslv, mlogit, nnet, parallel)
@@ -56,9 +56,9 @@ source("code/analysis/s4_cost-gmm.R")
 source("code/analysis/s5_se.R")
 
 # cf: counterfactuals -----------------------------------------------------
-source("code/analysis/cf1_estimate.R")       # solve equilibria by year (writes premium_cf)
-source("code/analysis/cf2_score.R")          # score welfare from the solved equilibria
-source("code/analysis/cf3_se.R")             # demand-parameter bootstrap (frozen re-score)
+source("code/analysis/cf1_estimate.R")       # baseline and policy scenarios, solved by year
+source("code/analysis/cf3_score.R")          # score welfare for newly solved scenarios
+source("code/analysis/cf4_se.R")             # demand-parameter bootstrap (frozen re-score)
 
 # sum: summary tables + figures -------------------------------------------
 source("code/analysis/sum1_desc-stats.R")    # reads hh_full.csv from disk

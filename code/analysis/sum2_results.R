@@ -43,8 +43,8 @@ if (file.exists("results/choice_coefficients_structural_se.csv")) {
 supply_results   <- read_csv("results/supply_results.csv", show_col_types = FALSE)
 
 # Counterfactual results. cf1's file carries the solved premiums/commissions; the
-# welfare columns come from cf2 (counterfactual_welfare.csv), the single scorer with
-# the spending schedule. Replace cf1's provisional welfare with cf2's (cell-level,
+# welfare columns come from cf3 (counterfactual_welfare.csv), the single scorer with
+# the spending schedule. Replace cf1's provisional welfare with cf3's (cell-level,
 # broadcast across the plan rows by region/year/scenario).
 cf_results <- tryCatch(
   read_csv("results/counterfactual_results.csv", show_col_types = FALSE),
@@ -444,7 +444,7 @@ if (!is.null(cf_results) && nrow(cf_results) > 0) {
   # not over-weighted, and cf1's plan-level join is not used for the aggregates.
   cf_welf <- read_csv("results/counterfactual_welfare.csv", show_col_types = FALSE)
 
-  # Objective welfare band: rebuild low/central/high from cf2's components with the
+  # Objective welfare band: rebuild low/central/high from cf3's components with the
   # uninsured-cost constants (from helpers/welfare.R). Per member per year.
   obj_band <- function(cm, cs) cm$ins - cm$oop - UNINS_RISK_PROT[[cs]] * cm$shu -
     UNINS_MORT_REDUX[[cs]] * UNINS_VSL[[cs]] * cm$mort - DISTRESS_COST * cm$cat
@@ -574,94 +574,16 @@ if (!is.null(cf_results) && nrow(cf_results) > 0) {
     "\\hline\\hline", "\\end{tabular}")
   writeLines(fisc_lines, "results/tables/counterfactual_fiscal.tex")
 
-  # --- 5a1c. Regulation regimes: the cost of commissions under each regime ---
-  # Within each regime (current rules, equivalent voucher, risk adjustment at
-  # 90 and 75 percent strength),
-  # the change from the regime's commission equilibrium to zero commissions with
-  # agents still assisting, at the commission-equilibrium premiums (fixed
-  # premiums) and with premiums re-solved. Positive welfare changes mean
-  # commissions cost households welfare. The held-commission row repeats the
-  # regime's commission equilibrium with commissions at the baseline schedule.
-  # nav is per member per month (x12); obj, ps and gov are per member per year.
-  regime_labels <- tribble(
-    ~regime, ~comm,       ~hold,       ~zero_fixP,       ~zero,
-    "cur",   "baseline",  "baseline",  "cur_zero_fixP",  "cur_zero",
-    "vou",   "vou_comm",  "vou_hold",  "vou_zero_fixP",  "vou_zero",
-    "ra90",  "ra90_comm", "ra90_hold", "ra90_zero_fixP", "ra90_zero",
-    "ra75",  "ra75_comm", "ra75_hold", "ra75_zero_fixP", "ra75_zero")
-  sub_summ <- tryCatch(read_csv("results/counterfactual_welfare_subsidized.csv", show_col_types = FALSE),
-                       error = function(e) NULL)
-  one_or_na <- function(v) if (length(v) == 1) v else NA_real_
-  regime_rows <- list()
-  for (i in seq_len(nrow(regime_labels))) {
-    rl <- regime_labels[i, ]
-    ref <- welf_summary %>% filter(scenario == rl$comm)
-    if (nrow(ref) != 1) next
-    for (arm in c("hold", "zero_fixP", "zero")) {
-      r <- welf_summary %>% filter(scenario == rl[[arm]])
-      if (nrow(r) != 1 || rl[[arm]] == rl$comm) next
-      d_sub <- if (!is.null(sub_summ)) {
-        s_ref <- sub_summ %>% filter(scenario == rl$comm)
-        s_arm <- sub_summ %>% filter(scenario == rl[[arm]])
-        inner_join(s_arm, s_ref, by = "subsidized", suffix = c("", "_ref"),
-                   relationship = "one-to-one") %>%
-          transmute(subsidized, d_nav_g = 12 * (nav - nav_ref), d_obj_g = obj - obj_ref)
-      } else NULL
-      regime_rows[[length(regime_rows) + 1]] <- tibble(
-        regime = rl$regime, arm = arm,
-        d_nav = 12 * (r$d_nav - ref$d_nav), d_obj = r$d_obj - ref$d_obj,
-        d_shu = 100 * (r$d_shu - ref$d_shu),
-        d_ps = r$d_ps - ref$d_ps, d_gov = r$d_gov - ref$d_gov,
-        d_obj_sub = one_or_na(d_sub$d_obj_g[d_sub$subsidized == 1]),
-        d_obj_unsub = one_or_na(d_sub$d_obj_g[d_sub$subsidized == 0]))
-    }
-  }
-  if (length(regime_rows) > 0) {
-    cf_regimes <- bind_rows(regime_rows)
-    write_csv(cf_regimes, "results/cf_regimes.csv")
-    regime_names <- c(cur = "Current rules", vou = "Equivalent voucher",
-                      ra90 = "Risk adjustment at 90\\%", ra75 = "Risk adjustment at 75\\%")
-    arm_names <- c(zero_fixP = "Zero commissions, premiums fixed", zero = "Zero commissions",
-                   hold = "Commissions held at baseline")
-    reg_lines <- c(
-      "\\begin{tabular}{lrrrrrrr}",
-      "\\hline\\hline",
-      " & $\\Delta$ Uninsured & \\multicolumn{2}{c}{$\\Delta$ Welfare} & \\multicolumn{2}{c}{$\\Delta V^{obj}$} & $\\Delta$ Producer & $\\Delta$ Government \\\\",
-      "\\cline{3-4}\\cline{5-6}",
-      " & (pp) & $V^{nav}$ & $V^{obj}$ & Subsidized & Unsubsidized & surplus & cost \\\\",
-      "\\hline")
-    for (rg in names(regime_names)) {
-      rr <- cf_regimes %>% filter(regime == rg)
-      if (nrow(rr) == 0) next
-      reg_lines <- c(reg_lines, sprintf("\\multicolumn{8}{l}{\\emph{%s}} \\\\", regime_names[[rg]]))
-      for (a in names(arm_names)) {
-        r <- rr %>% filter(arm == a)
-        if (nrow(r) != 1) next
-        reg_lines <- c(reg_lines, sprintf("\\quad %s & %s & %s & %s & %s & %s & %s & %s \\\\",
-                                          arm_names[[a]], fmtz(r$d_shu, 1), fmtz(r$d_nav), fmtz(r$d_obj),
-                                          fmtz(r$d_obj_sub), fmtz(r$d_obj_unsub), fmtz(r$d_ps), fmtz(r$d_gov)))
-      }
-    }
-    reg_lines <- c(reg_lines, "\\hline\\hline", "\\end{tabular}")
-    writeLines(reg_lines, "results/tables/cf_regimes.tex")
-  }
+  # Regulation-regime cost-of-steering table (section 5a1c) retired 2026-12-06;
+  # see notes/decisions.md and code/_archived/analysis/sum2_regime-table.R.
 
-  # --- 5a2. Welfare effects with SEs (cf3 demand bootstrap + cf4 commission delta method) ---
+  # --- 5a2. Welfare effects with SEs (cf4 demand bootstrap) ---
   # Reconstruct each draw's coverage effect and central objective from the component
-  # columns in cf_bootstrap_draws.csv, pair with the cf2 point estimate. The
-  # cost-parameter channel adds a' V_comm a for the same linear combination of
-  # headline statistics, with V_comm from cf4 (cf_delta_vcov.csv); the two stages
-  # are independent, so the variances add. Skips until cf3 has run.
+  # columns in cf_bootstrap_draws.csv, pair with the cf3 point estimate. The SEs
+  # reflect the demand parameters only, premiums being held at their solved
+  # values in the bootstrap. Skips until cf4 has run.
   draws <- tryCatch(read_csv("results/cf_bootstrap_draws.csv", show_col_types = FALSE),
                     error = function(e) NULL)
-  V_comm <- tryCatch({
-    d <- read.csv("results/cf_delta_vcov.csv", check.names = FALSE, stringsAsFactors = FALSE)
-    M <- as.matrix(d[, -1]); dimnames(M) <- list(d[[1]], d[[1]]); M
-  }, error = function(e) NULL)
-  comm_var <- function(a) {
-    if (is.null(V_comm) || !all(names(a) %in% rownames(V_comm))) return(0)
-    as.numeric(t(a) %*% V_comm[names(a), names(a)] %*% a)
-  }
   if (!is.null(draws) && nrow(draws) > 1) {
     RPc <- UNINS_RISK_PROT[["central"]]; MRc <- UNINS_MORT_REDUX[["central"]]
     VSLc <- UNINS_VSL[["central"]]
@@ -679,12 +601,8 @@ if (!is.null(cf_results) && nrow(cf_results) > 0) {
       pr <- welf_summary[welf_summary$scenario == s, ]
       cov_pt <- if (nrow(pr)) 100 * pr$d_shu else mean(cov_d, na.rm = TRUE)
       obj_pt <- if (nrow(pr)) pr$d_obj else mean(obj_d, na.rm = TRUE)
-      # Same linear combinations over the cf4 headline statistics
-      a_cov <- setNames(100, paste0("dshare_", s))
-      a_obj <- setNames(c(1, -1, -RPc, -MRc * VSLc, -DISTRESS_COST),
-                        paste0(c("dobjins", "doop", "dshare", "dmort", "dcat"), "_", s))
-      se_cov <- sqrt(var(cov_d, na.rm = TRUE) + comm_var(a_cov))
-      se_obj <- sqrt(var(obj_d, na.rm = TRUE) + comm_var(a_obj))
+      se_cov <- sd(cov_d, na.rm = TRUE)
+      se_obj <- sd(obj_d, na.rm = TRUE)
       se_cells[[s]] <- sprintf("%s (%s) & %s (%s)", fmtz(cov_pt, 1), sefmt(se_cov, 2),
                                fmtz(obj_pt), sefmt(se_obj, 1))
     }
