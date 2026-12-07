@@ -53,3 +53,7 @@ Thumbs.db
 agent_history.md
 .mode-write.md
 .mode-code.jsonl
+
+# Frozen submission copies (referee material, cover letters, signatures)
+submissions/
+paper/submissions/
